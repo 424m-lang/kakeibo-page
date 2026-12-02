@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>家計簿</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="家計簿">
+<meta name="theme-color" content="#f5f6f8">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<!--
+  家計簿の受付ページ。レシートの写真と手入力を、持ち主の Google Apps Script に送るだけで、データは持たない。
+  送り先と鍵は URL の # の後ろ（サーバーに送られない部分）か、この端末の中にだけある。
+-->
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --text: #1f2328; --muted: #6b7280; --line: #e3e5e8;
+    --primary: #1d6fd8; --ok: #15803d; --err: #b91c1c; --warn: #b45309;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  main { max-width: 560px; margin: 0 auto; padding: 12px 12px 96px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; padding: 4px 4px 10px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 0 0 10px; color: var(--muted); font-weight: 600; }
+  .card { background: var(--card); border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, .06); }
+  .btn {
+    display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px;
+    padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--text);
+    font: inherit; font-weight: 600; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent;
+  }
+  .btn:active { filter: brightness(.95); }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn.big { min-height: 76px; font-size: 18px; }
+  .btn.small { width: auto; min-height: 34px; font-size: 14px; }
+  .btn svg { width: 24px; height: 24px; }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+  .row > * { flex: 1; }
+  .vh { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+  .hint { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+  label { display: block; margin-top: 12px; font-size: 14px; color: var(--muted); }
+  input, select {
+    display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 8px 10px;
+    border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); font: inherit;
+  }
+  input:focus, select:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid2 label { margin-top: 0; }
+  fieldset + .grid2 { margin-top: 12px; }
+  fieldset { margin: 12px 0 0; padding: 0; border: 0; }
+  legend { padding: 0; margin-bottom: 6px; font-size: 14px; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-block; margin: 0; }
+  .chip input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .chip span {
+    display: inline-block; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px;
+    background: #fff; color: var(--text); font-size: 15px;
+  }
+  .chip input:checked + span { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .chip input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px; }
+  details { margin-top: 12px; }
+  summary { padding: 4px 0; font-size: 14px; color: var(--muted); cursor: pointer; }
+  details label:first-of-type { margin-top: 4px; }
+  form .btn { margin-top: 16px; }
+  .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .head h2 { margin: 0; }
+  #history { margin: 0; padding: 0; list-style: none; }
+  #history li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+  #history li:first-child { border-top: 0; }
+  #history img, #history .ph {
+    display: flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px;
+    border-radius: 6px; background: var(--bg); color: var(--muted); object-fit: cover;
+  }
+  #history .body { min-width: 0; }
+  #history .title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #history li.pending .muted { color: var(--warn); }
+  #history li.failed .muted { color: var(--err); }
+  #history li.empty { color: var(--muted); font-size: 14px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .status {
+    position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom));
+    max-width: 536px; margin: 0 auto; padding: 12px 14px; border-radius: 10px;
+    background: #1f2328; color: #fff; font-size: 15px; box-shadow: 0 4px 14px rgba(0, 0, 0, .2);
+  }
+  .status:empty { display: none; }
+  .status.ok { background: var(--ok); }
+  .status.error { background: var(--err); }
+  .status.warn { background: var(--warn); }
+  .card form { margin-top: 12px; }
+  .card form > .hint:first-child { margin-top: 0; }
+  .tabs { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--bg); }
+  .tab {
+    flex: 1; min-height: 38px; border: 0; border-radius: 8px; background: transparent;
+    color: var(--muted); font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .tab[aria-selected="true"] { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .1); }
+  .acct { display: grid; grid-template-columns: 1fr 1fr 44px; gap: 6px; margin-top: 8px; }
+  .acct input { margin-top: 0; }
+  .icon-btn { min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--muted); font-size: 18px; }
+  .add-acct { margin-top: 8px; }
+  .total { margin-top: 10px; text-align: right; font-size: 14px; color: var(--muted); }
+  #setup textarea {
+    display: block; width: 100%; min-height: 96px; margin-top: 4px; padding: 8px 10px; resize: vertical;
+    border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text);
+    font: 14px/1.4 ui-monospace, monospace; word-break: break-all;
+  }
+  #setupMsg { color: var(--err); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>家計簿</h1>
+    <span id="inbox" class="muted"></span>
+  </header>
+
+  <section class="card" id="setup" aria-labelledby="setupTitle" hidden>
+    <h2 id="setupTitle">はじめに</h2>
+    <p class="hint" id="setupMsg" hidden></p>
+    <label>鍵の付いたURLを貼り付けてください
+      <textarea id="setupUrl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec?k=…"></textarea>
+    </label>
+    <button class="btn primary" id="setupSave" type="button">保存</button>
+    <p class="hint">Apps Script のウェブアプリの URL（/exec で終わるもの）の後ろに ?k=… を付けたものです。この端末の中にだけ保存されます。</p>
+  </section>
+
+  <section class="card" data-app aria-labelledby="receiptTitle">
+    <h2 id="receiptTitle">レシート</h2>
+    <label class="btn primary big" for="cam">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      レシートを撮る
+    </label>
+    <div class="row">
+      <label class="btn" for="pick">画像を選ぶ</label>
+      <label class="btn" for="cont" id="contBtn" hidden>続きを撮る</label>
+    </div>
+    <input class="vh" id="cam" type="file" accept="image/*" capture="environment" tabindex="-1">
+    <input class="vh" id="pick" type="file" accept="image/*" multiple tabindex="-1">
+    <input class="vh" id="cont" type="file" accept="image/*" capture="environment" tabindex="-1">
+    <p class="hint">長いレシートは上から撮り、2枚目以降は「続きを撮る」で撮ってください。</p>
+  </section>
+
+  <section class="card" data-app aria-labelledby="entryTitle">
+    <h2 id="entryTitle">手入力</h2>
+    <div class="tabs" role="tablist" aria-labelledby="entryTitle">
+      <button class="tab" type="button" role="tab" data-mode="entry" aria-selected="true">出費</button>
+      <button class="tab" type="button" role="tab" data-mode="incomeForm" aria-selected="false">収入</button>
+      <button class="tab" type="button" role="tab" data-mode="balanceForm" aria-selected="false">残高</button>
+      <button class="tab" type="button" role="tab" data-mode="advanceForm" aria-selected="false">立替</button>
+    </div>
+
+    <form id="advanceForm" novalidate hidden>
+      <fieldset>
+        <legend>どちらですか</legend>
+        <div class="chips">
+          <label class="chip"><input type="radio" name="advKind" value="advance" checked><span>家族が立て替えた</span></label>
+          <label class="chip"><input type="radio" name="advKind" value="settle"><span>家族に払った（精算）</span></label>
+        </div>
+      </fieldset>
+      <div class="grid2">
+        <label>日付<input id="advDate" type="date" required></label>
+        <label>金額（円）<input id="advAmount" type="text" inputmode="numeric" autocomplete="off" placeholder="例: 3000" required></label>
+      </div>
+      <label>相手<input id="advPerson" list="personList" autocomplete="off" placeholder="例: 母"></label>
+      <datalist id="personList"></datalist>
+      <div id="advOnly">
+        <label>内容<input id="advContent" autocomplete="off" placeholder="例: 携帯代 11月分"></label>
+        <label>分類（精算したときの支出の分類）
+          <select id="advCat">
+            <option>雑貨等</option><option>食事</option><option>諸費</option><option>家賃</option><option>水光熱</option>
+          </select>
+        </label>
+        <label id="advSubWrap" hidden>諸費の名前<input id="advSub" list="subList" autocomplete="off" placeholder="例: 教科書/検定"></label>
+      </div>
+      <div id="settleOnly" hidden>
+        <label>払い方
+          <select id="setPayment"><option>現金</option><option>銀行振込</option><option>PayPay</option><option>その他</option></select>
+        </label>
+      </div>
+      <label>メモ<input id="advMemo" autocomplete="off"></label>
+      <p class="hint" id="advHint">家族が代わりに払ってくれた分を記録します。この時点では支出に数えません。</p>
+      <p class="hint" id="settleHint" hidden>家族にまとめて払った金額を入れると、その日の支出になり、古い立替から順に精算済みになります。</p>
+      <button class="btn primary" type="submit">送信</button>
+    </form>
+
+    <form id="incomeForm" novalidate hidden>
+      <div class="grid2">
+        <label>日付<input id="incDate" type="date" required></label>
+        <label>金額（円）<input id="incAmount" type="text" inputmode="numeric" autocomplete="off" placeholder="例: 30000" required></label>
+      </div>
+      <label>名前<input id="incName" list="incomeList" autocomplete="off" placeholder="例: バイト" required></label>
+      <datalist id="incomeList"></datalist>
+      <label>メモ<input id="incMemo" autocomplete="off"></label>
+      <p class="hint">奨学金など、家計簿に振込予定が入っている収入は、予定日に自動で計上されます。振込日や金額が予定と違ったときだけ、同じ名前で入力してください（その月の予定が直ります）。</p>
+      <button class="btn primary" type="submit">送信</button>
+    </form>
+
+    <form id="balanceForm" novalidate hidden>
+      <label>日付<input id="balDate" type="date" required></label>
+      <div id="accounts"></div>
+      <button class="btn small add-acct" id="addAcct" type="button">＋ 置き場所を追加</button>
+      <div class="total" id="balTotal"></div>
+      <label>メモ<input id="balMemo" autocomplete="off"></label>
+      <p class="hint">銀行・財布の現金・電子マネーなど、お金がある場所ごとに、その日の残高を入れてください。同じ日に2回送ると、後のものに置き換わります。</p>
+      <button class="btn primary" type="submit">送信</button>
+    </form>
+
+    <form id="entry" novalidate>
+      <p class="hint">レシートのない出費を入力します。ポイントで払った分は除いて、実際に払った金額を入れてください。</p>
+      <div class="grid2">
+        <label>日付<input id="date" type="date" required></label>
+        <label>金額（円）<input id="amount" type="text" inputmode="numeric" autocomplete="off" placeholder="例: 1200" required></label>
+      </div>
+      <fieldset>
+        <legend>分類</legend>
+        <div class="chips">
+          <label class="chip"><input type="radio" name="cat" value="食事" checked><span>食事</span></label>
+          <label class="chip"><input type="radio" name="cat" value="雑貨等"><span>雑貨等</span></label>
+          <label class="chip"><input type="radio" name="cat" value="諸費"><span>諸費</span></label>
+          <label class="chip"><input type="radio" name="cat" value="帰省"><span>帰省</span></label>
+          <label class="chip"><input type="radio" name="cat" value="家賃"><span>家賃</span></label>
+          <label class="chip"><input type="radio" name="cat" value="水光熱"><span>水光熱</span></label>
+        </div>
+      </fieldset>
+      <label id="subWrap" hidden>諸費の名前<input id="sub" list="subList" autocomplete="off" placeholder="例: 教科書/検定"></label>
+      <datalist id="subList"></datalist>
+      <label id="daysWrap" hidden>帰省の日数<input id="days" type="text" inputmode="numeric" autocomplete="off" placeholder="例: 5"></label>
+      <p class="hint" id="kiseiHint" hidden>帰省中の生活費をまとめて入力します。食事と雑貨等に自動で分けて記録します。</p>
+      <label>内容<input id="content" autocomplete="off" placeholder="例: 自販機、バス代"></label>
+      <details>
+        <summary>店名・支払方法・メモ</summary>
+        <label>店名<input id="store" autocomplete="off"></label>
+        <label>支払方法
+          <select id="payment">
+            <option value="">（未選択）</option><option>現金</option><option>クレジットカード</option>
+            <option>電子マネー</option><option>QRコード決済</option><option>その他</option>
+          </select>
+        </label>
+        <label>メモ<input id="memo" autocomplete="off"></label>
+      </details>
+      <button class="btn primary" type="submit">送信</button>
+    </form>
+  </section>
+
+  <section class="card" data-app aria-labelledby="historyTitle">
+    <div class="head">
+      <h2 id="historyTitle">送信履歴（この端末）</h2>
+      <button class="btn small" id="retry" type="button" hidden>再送</button>
+    </div>
+    <ul id="history"></ul>
+  </section>
+</main>
+<div id="status" class="status" role="status" aria-live="polite"></div>
+
+<script>
+// ---- 送り先（Apps Script のウェブアプリ）と鍵
+// URL の # の後ろ（#u=送り先&k=鍵）か、この端末に保存したものを使う。# の後ろはサーバーに送られない。
+const CKEY = 'kakeibo.conn.v1';
+const EXEC_RE = /^https:\/\/script\.google\.com\/(?:a\/macros\/[A-Za-z0-9.-]+|macros)\/s\/[A-Za-z0-9_-]{10,200}\/exec$/;
+const KEY_RE = /^[0-9a-f]{32}$/;
+let conn = null;
+
+function validConn(exec, k) {
+  return EXEC_RE.test(exec || '') && KEY_RE.test(k || '') ? { exec, k } : null;
+}
+
+// 「…/exec?k=…」（Apps Script の URL）と「このページの URL（#u=…&k=…）」のどちらでも受け付ける
+function parseConn(text) {
+  const m = String(text || '').match(/https:\/\/[^\s"'<>]+/);
+  if (!m) return null;
+  let u;
+  try { u = new URL(m[0]); } catch (e) { return null; }
+  if (u.hostname === 'script.google.com') return validConn(u.origin + u.pathname, u.searchParams.get('k'));
+  const p = new URLSearchParams(u.hash.slice(1));
+  return validConn(p.get('u'), p.get('k'));
+}
+
+function isStandalone() {
+  return window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+}
+
+function initConn() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  const fromHash = validConn(p.get('u'), p.get('k'));
+  let saved = null;
+  let pasted = false;
+  try {
+    const v = JSON.parse(localStorage.getItem(CKEY));
+    saved = v ? validConn(v.exec, v.k) : null;
+    pasted = !!(v && v.pasted);
+  } catch (e) {
+    saved = null;
+  }
+  // ホーム画面から開いたときの # は、アイコンを作ったときのまま変わらない。
+  // そのあとこの画面で鍵の付いたURLを貼り直していたら、そちらを使う。
+  if (fromHash && !(saved && pasted && isStandalone())) {
+    saveConn(fromHash, false);
+    return fromHash;
+  }
+  return saved;
+}
+
+function saveConn(c, pasted) {
+  try {
+    localStorage.setItem(CKEY, JSON.stringify({ exec: c.exec, k: c.k, pasted: !!pasted }));
+  } catch (e) {
+    /* 保存できなくても URL の # で使える */
+  }
+}
+
+function showSetup(message) {
+  $('setup').hidden = false;
+  $('setupMsg').hidden = !message;
+  $('setupMsg').textContent = message || '';
+  document.querySelectorAll('[data-app]').forEach((el) => { el.hidden = !conn; });
+}
+
+const HINT_KEY = 'kakeibo.hints.v1';
+function applyHints(h) {
+  if (!h || typeof h !== 'object') return;
+  [['incomeList', h.incomeNames], ['subList', h.shohiNames], ['personList', h.persons]].forEach(([id, names]) => {
+    if (!Array.isArray(names)) return;
+    const dl = $(id);
+    dl.textContent = '';
+    names.slice(0, 50).forEach((n) => {
+      const o = document.createElement('option');
+      o.value = String(n);
+      dl.append(o);
+    });
+  });
+}
+const QKEY = 'kakeibo.queue.v1';
+const HKEY = 'kakeibo.history.v1';
+const $ = (id) => document.getElementById(id);
+let queue = load(QKEY);
+let history = load(HKEY);
+let busy = false;
+let stored = true;
+let group = null; // 長いレシートの続き撮影用 { base, part, until }
+let statusTimer = null;
+
+function load(key) {
+  try {
+    const v = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(v) ? v : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function persist() {
+  history = history.slice(0, 30);
+  try {
+    localStorage.setItem(QKEY, JSON.stringify(queue));
+    localStorage.setItem(HKEY, JSON.stringify(history));
+    stored = true;
+  } catch (e) {
+    stored = false;
+  }
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+function stamp(d = new Date()) {
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+}
+function rand4() {
+  const c = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let s = '';
+  for (let i = 0; i < 4; i++) s += c[Math.floor(Math.random() * c.length)];
+  return s;
+}
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function toHalf(s) {
+  return String(s).replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+}
+function yen(n) {
+  return Number(n).toLocaleString('ja-JP') + '円';
+}
+
+function setStatus(text, kind) {
+  const el = $('status');
+  el.textContent = text;
+  el.className = 'status' + (kind ? ' ' + kind : '');
+  clearTimeout(statusTimer);
+  if (kind === 'ok') statusTimer = setTimeout(() => { el.textContent = ''; }, 3000);
+}
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('画像を読み込めませんでした')); };
+    img.src = url;
+  });
+}
+
+function draw(img, scale, quality) {
+  const w = Math.max(1, Math.round(img.naturalWidth * scale));
+  const h = Math.max(1, Math.round(img.naturalHeight * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+  return canvas.toDataURL('image/jpeg', quality);
+}
+
+// 幅1600px・高さ4800pxまでに縮小する（縦長のレシートの文字が潰れないよう、長辺ではなく幅で抑える）
+async function prepareImage(file) {
+  const img = await loadImage(file);
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const full = draw(img, Math.min(1, 1600 / w, 4800 / h), 0.85);
+  const thumb = draw(img, Math.min(1, 160 / w, 160 / h), 0.6);
+  return { data: full.slice(full.indexOf(',') + 1), thumb };
+}
+
+async function onImages(files, continuation) {
+  if (!files.length) return;
+  setStatus('画像を準備しています…');
+  for (const file of files) {
+    try {
+      let id;
+      let label;
+      if (continuation && group && Date.now() < group.until) {
+        group.part += 1;
+        id = `${group.base}_p${group.part}`;
+        label = `レシート（続き ${group.part}枚目）`;
+      } else {
+        group = { base: `R_${stamp()}_${rand4()}`, part: 1 };
+        id = `${group.base}_p1`;
+        label = 'レシート';
+      }
+      group.until = Date.now() + 10 * 60 * 1000;
+      const img = await prepareImage(file);
+      enqueue({ id, kind: 'receipt', payload: { id, data: img.data }, label, thumb: img.thumb });
+    } catch (err) {
+      setStatus((err && err.message) || String(err), 'error');
+    }
+  }
+  processQueue();
+}
+
+function enqueue(job) {
+  job.createdAt = Date.now();
+  queue.push(job);
+  persist();
+  render();
+  if (!stored) setStatus('端末に保存できませんでした。送信が終わるまでこの画面を閉じないでください。', 'warn');
+}
+
+async function call(fn, arg) {
+  if (!conn) throw new Error('鍵エラー: 鍵の付いたURLを貼り付けてください');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90000);
+  let res;
+  try {
+    // text/plain で送ると、Apps Script が答えられない事前確認（CORS のプリフライト）が起きない
+    res = await fetch(conn.exec, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ fn, key: conn.k, arg }),
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: ctrl.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) throw new Error(`通信エラー (${res.status})`);
+  let data;
+  try {
+    data = await res.json();
+  } catch (e) {
+    throw new Error('通信エラー: 応答を読めませんでした');
+  }
+  if (!data || !data.ok) throw new Error((data && data.error) || '通信エラー');
+  return data.result;
+}
+
+async function processQueue() {
+  if (busy || !queue.length) {
+    render();
+    return;
+  }
+  busy = true;
+  render();
+  let failed = false;
+  while (queue.length) {
+    const job = queue[0];
+    setStatus(`送信中…（残り${queue.length}件）`);
+    try {
+      await call(job.kind === 'receipt' ? 'uploadReceipt' : 'saveEntry', job.payload);
+      queue.shift();
+      history.unshift({ id: job.id, label: job.label, thumb: job.thumb || '', icon: job.icon, at: Date.now(), ok: true });
+      persist();
+      render();
+    } catch (err) {
+      const msg = (err && err.message) || String(err);
+      failed = true;
+      if (msg.indexOf('入力エラー') >= 0) {
+        // 送り直しても通らないものは列から外し、履歴に失敗として残す
+        queue.shift();
+        history.unshift({ id: job.id, label: job.label, thumb: job.thumb || '', icon: job.icon, at: Date.now(), ok: false, error: msg });
+        persist();
+        render();
+        setStatus(msg, 'error');
+        continue;
+      }
+      if (msg.indexOf('鍵エラー') >= 0) {
+        // 送ろうとしたものは端末に残し、新しい鍵の付いたURLを貼ってもらう（貼ると続きを送る）
+        setStatus('');
+        showSetup('鍵が合いません。新しい鍵の付いたURLを貼り付けてください（送れなかったものは、貼り付けたあとに送ります）。');
+        break;
+      }
+      setStatus('送信できませんでした。電波の良い所で「再送」を押してください。', 'error');
+      break;
+    }
+  }
+  busy = false;
+  render();
+  if (!failed) setStatus('送信しました ✓', 'ok');
+  refreshInbox();
+}
+
+function refreshInbox() {
+  if (!conn) return;
+  call('getStatus')
+    .then((s) => {
+      $('inbox').textContent = `PCへの取込待ち ${s.pending}件`;
+      if (s.hints) {
+        applyHints(s.hints);
+        try { localStorage.setItem(HINT_KEY, JSON.stringify(s.hints)); } catch (e) { /* 何もしない */ }
+      }
+    })
+    .catch((err) => {
+      // 開いたときに鍵が合わないと分かったら、先に知らせる（電波が無いだけなら何もしない）
+      if (String((err && err.message) || '').indexOf('鍵エラー') >= 0) {
+        showSetup('鍵が合いません。新しい鍵の付いたURLを貼り付けてください。');
+      }
+    });
+}
+
+function render() {
+  const items = queue.map((j) => ({ label: j.label, thumb: j.thumb, icon: j.icon, at: j.createdAt, pending: true }))
+    .concat(history);
+  const ul = $('history');
+  ul.textContent = '';
+  if (!items.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = 'まだありません';
+    ul.append(li);
+  }
+  for (const it of items.slice(0, 20)) {
+    const li = document.createElement('li');
+    li.className = it.pending ? 'pending' : it.ok ? '' : 'failed';
+    if (it.thumb) {
+      const im = document.createElement('img');
+      im.src = it.thumb;
+      im.alt = '';
+      li.append(im);
+    } else {
+      const ph = document.createElement('div');
+      ph.className = 'ph';
+      ph.textContent = it.icon || '✎';
+      li.append(ph);
+    }
+    const body = document.createElement('div');
+    body.className = 'body';
+    const title = document.createElement('div');
+    title.className = 'title';
+    title.textContent = it.label;
+    const sub = document.createElement('div');
+    sub.className = 'muted';
+    const d = new Date(it.at);
+    const state = it.pending ? '未送信' : it.ok ? '送信済み' : '送信できず: ' + (it.error || '');
+    sub.textContent = `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}　${state}`;
+    body.append(title, sub);
+    li.append(body);
+    ul.append(li);
+  }
+  $('retry').hidden = !queue.length || busy;
+  $('contBtn').hidden = !(group && Date.now() < group.until);
+}
+
+function selectedCat() {
+  const r = document.querySelector('input[name="cat"]:checked');
+  return r ? r.value : '';
+}
+
+function updateCatFields() {
+  const c = selectedCat();
+  $('subWrap').hidden = c !== '諸費';
+  $('daysWrap').hidden = c !== '帰省';
+  $('kiseiHint').hidden = c !== '帰省';
+}
+
+$('entry').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const date = $('date').value;
+  const amountText = toHalf($('amount').value).replace(/[,，円\s]/g, '');
+  const amount = Number(amountText);
+  const category = selectedCat();
+  if (!date) return setStatus('日付を入れてください', 'error');
+  if (!/^\d+$/.test(amountText) || amount <= 0) return setStatus('金額を1円以上の整数で入れてください', 'error');
+  let kiseiDays = null;
+  if (category === '帰省') {
+    kiseiDays = Number(toHalf($('days').value).trim());
+    if (!Number.isInteger(kiseiDays) || kiseiDays < 1) return setStatus('帰省の日数を入れてください', 'error');
+  }
+  const id = `M_${stamp()}_${rand4()}`;
+  const content = $('content').value.trim();
+  const entry = {
+    id, type: 'manual', date, amount, category, kiseiDays, content,
+    subcategory: category === '諸費' ? $('sub').value.trim() : '',
+    store: $('store').value.trim(),
+    payment: $('payment').value,
+    memo: $('memo').value.trim(),
+    createdAt: new Date().toISOString(),
+  };
+  const name = category === '諸費' && entry.subcategory ? `諸費（${entry.subcategory}）` : category;
+  const label = `${name} ${yen(amount)}${kiseiDays ? `（${kiseiDays}日）` : ''}${content ? '　' + content : ''}`;
+  enqueue({ id, kind: 'entry', payload: entry, label, icon: '✎' });
+  ['amount', 'content', 'store', 'memo', 'sub', 'days'].forEach((k) => { $(k).value = ''; });
+  $('amount').blur();
+  processQueue();
+});
+
+// ---- 出費・収入・残高の切り替え
+function showMode(formId) {
+  document.querySelectorAll('.tab').forEach((t) => {
+    const on = t.dataset.mode === formId;
+    t.setAttribute('aria-selected', on ? 'true' : 'false');
+    $(t.dataset.mode).hidden = !on;
+  });
+}
+document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showMode(t.dataset.mode)));
+
+function parseYen(value) {
+  const s = toHalf(value).replace(/[,，円\s]/g, '');
+  return /^\d+$/.test(s) ? Number(s) : NaN;
+}
+
+// ---- 収入
+$('incomeForm').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const date = $('incDate').value;
+  const amount = parseYen($('incAmount').value);
+  const name = $('incName').value.trim();
+  if (!date) return setStatus('日付を入れてください', 'error');
+  if (!(amount >= 1)) return setStatus('金額を1円以上の整数で入れてください', 'error');
+  if (!name) return setStatus('収入の名前を入れてください', 'error');
+  const id = `I_${stamp()}_${rand4()}`;
+  const entry = { id, type: 'income', date, amount, name, memo: $('incMemo').value.trim(), createdAt: new Date().toISOString() };
+  enqueue({ id, kind: 'entry', payload: entry, label: `収入 ${name} ${yen(amount)}`, icon: '＋' });
+  ['incAmount', 'incName', 'incMemo'].forEach((k) => { $(k).value = ''; });
+  $('incAmount').blur();
+  processQueue();
+});
+
+// ---- 残高（口座名はこの端末に覚えておく）
+const AKEY = 'kakeibo.accounts.v1';
+function savedAccounts() {
+  const names = load(AKEY);
+  return names.length ? names : ['銀行', '現金', 'PayPay残高'];
+}
+
+function addAccountRow(name) {
+  const row = document.createElement('div');
+  row.className = 'acct';
+  const n = document.createElement('input');
+  n.className = 'acct-name';
+  n.value = name || '';
+  n.placeholder = '例: 銀行、現金、PayPay残高';
+  n.autocomplete = 'off';
+  n.setAttribute('aria-label', '置き場所の名前');
+  const a = document.createElement('input');
+  a.className = 'acct-amount';
+  a.inputMode = 'numeric';
+  a.placeholder = '残高（円）';
+  a.autocomplete = 'off';
+  a.setAttribute('aria-label', '残高（円）');
+  a.addEventListener('input', updateBalanceTotal);
+  const del = document.createElement('button');
+  del.type = 'button';
+  del.className = 'icon-btn';
+  del.textContent = '×';
+  del.setAttribute('aria-label', 'この置き場所を消す');
+  del.addEventListener('click', () => { row.remove(); updateBalanceTotal(); });
+  row.append(n, a, del);
+  $('accounts').append(row);
+  return row;
+}
+
+function balanceRows() {
+  return Array.from(document.querySelectorAll('#accounts .acct')).map((row) => ({
+    name: row.querySelector('.acct-name').value.trim(),
+    text: row.querySelector('.acct-amount').value.trim(),
+  }));
+}
+
+function updateBalanceTotal() {
+  const total = balanceRows().reduce((s, r) => s + (parseYen(r.text) || 0), 0);
+  $('balTotal').textContent = `合計 ${yen(total)}`;
+}
+
+$('addAcct').addEventListener('click', () => addAccountRow('').querySelector('input').focus());
+
+$('balanceForm').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const date = $('balDate').value;
+  if (!date) return setStatus('日付を入れてください', 'error');
+  const accounts = [];
+  for (const r of balanceRows()) {
+    if (!r.name && !r.text) continue;
+    if (!r.name) return setStatus('置き場所の名前を入れてください', 'error');
+    const amount = parseYen(r.text);
+    if (!(amount >= 0)) return setStatus(`「${r.name}」の残高を0円以上の整数で入れてください`, 'error');
+    accounts.push({ name: r.name, amount });
+  }
+  if (!accounts.length) return setStatus('残高を1つ以上入れてください', 'error');
+  try { localStorage.setItem(AKEY, JSON.stringify(accounts.map((x) => x.name))); } catch (e) { /* 覚えられなくても送信はできる */ }
+  const id = `B_${stamp()}_${rand4()}`;
+  const entry = { id, type: 'balance', date, accounts, memo: $('balMemo').value.trim(), createdAt: new Date().toISOString() };
+  const total = accounts.reduce((s, x) => s + x.amount, 0);
+  enqueue({ id, kind: 'entry', payload: entry, label: `残高 ${yen(total)}（${accounts.length}か所）`, icon: '≡' });
+  document.querySelectorAll('#accounts .acct-amount').forEach((el) => { el.value = ''; });
+  $('balMemo').value = '';
+  updateBalanceTotal();
+  processQueue();
+});
+
+// ---- 立替（家族が立て替えた分）と精算（家族にまとめて払った分）
+const PKEY = 'kakeibo.person.v1';
+function advKind() {
+  return document.querySelector('input[name="advKind"]:checked').value;
+}
+function updateAdvFields() {
+  const settle = advKind() === 'settle';
+  $('advOnly').hidden = settle;
+  $('settleOnly').hidden = !settle;
+  $('advHint').hidden = settle;
+  $('settleHint').hidden = !settle;
+  $('advSubWrap').hidden = settle || $('advCat').value !== '諸費';
+}
+document.querySelectorAll('input[name="advKind"]').forEach((r) => r.addEventListener('change', updateAdvFields));
+$('advCat').addEventListener('change', updateAdvFields);
+
+$('advanceForm').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const kind = advKind();
+  const date = $('advDate').value;
+  const amount = parseYen($('advAmount').value);
+  const person = $('advPerson').value.trim();
+  if (!date) return setStatus('日付を入れてください', 'error');
+  if (!(amount >= 1)) return setStatus('金額を1円以上の整数で入れてください', 'error');
+  if (!person) return setStatus('相手を入れてください', 'error');
+  try { localStorage.setItem(PKEY, person); } catch (e) { /* 覚えられなくても送信はできる */ }
+  const memo = $('advMemo').value.trim();
+  const createdAt = new Date().toISOString();
+  if (kind === 'advance') {
+    const content = $('advContent').value.trim();
+    if (!content) return setStatus('内容を入れてください（例: 携帯代 11月分）', 'error');
+    const category = $('advCat').value;
+    const id = `A_${stamp()}_${rand4()}`;
+    const entry = { id, type: 'advance', date, amount, person, content, category,
+      subcategory: category === '諸費' ? $('advSub').value.trim() : '', memo, createdAt };
+    enqueue({ id, kind: 'entry', payload: entry, label: `立替 ${person} ${yen(amount)}　${content}`, icon: '↺' });
+    ['advAmount', 'advContent', 'advSub', 'advMemo'].forEach((k) => { $(k).value = ''; });
+  } else {
+    const id = `S_${stamp()}_${rand4()}`;
+    const entry = { id, type: 'settle', date, amount, person, payment: $('setPayment').value, memo, createdAt };
+    enqueue({ id, kind: 'entry', payload: entry, label: `精算 ${person}へ ${yen(amount)}`, icon: '¥' });
+    ['advAmount', 'advMemo'].forEach((k) => { $(k).value = ''; });
+  }
+  $('advAmount').blur();
+  processQueue();
+});
+
+function bindFileInput(id, continuation) {
+  $(id).addEventListener('change', (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    onImages(files, continuation);
+  });
+}
+
+$('setupSave').addEventListener('click', () => {
+  const c = parseConn($('setupUrl').value);
+  if (!c) {
+    $('setupMsg').hidden = false;
+    $('setupMsg').textContent = 'URLを読み取れませんでした。「https://script.google.com/…/exec?k=…」の形のURLを、全部貼り付けてください。';
+    return;
+  }
+  conn = c;
+  saveConn(c, true);
+  // ホーム画面に追加したとき、この URL（# の後ろも含む）で開くようにする
+  window.history.replaceState(null, '', `${location.pathname}#u=${encodeURIComponent(c.exec)}&k=${c.k}`);
+  $('setupUrl').value = '';
+  $('setup').hidden = true;
+  document.querySelectorAll('[data-app]').forEach((el) => { el.hidden = false; });
+  setStatus(isStandalone() ? '保存しました ✓' : '保存しました。共有ボタンから「ホーム画面に追加」してください。', 'ok');
+  refreshInbox();
+  processQueue();
+});
+
+bindFileInput('cam', false);
+bindFileInput('pick', false);
+bindFileInput('cont', true);
+document.querySelectorAll('input[name="cat"]').forEach((r) => r.addEventListener('change', updateCatFields));
+$('retry').addEventListener('click', processQueue);
+window.addEventListener('online', processQueue);
+setInterval(render, 30000);
+
+['date', 'incDate', 'balDate', 'advDate'].forEach((k) => { $(k).value = today(); });
+try { $('advPerson').value = localStorage.getItem(PKEY) || ''; } catch (e) { /* 何もしない */ }
+updateAdvFields();
+savedAccounts().forEach((name) => addAccountRow(name));
+updateBalanceTotal();
+updateCatFields();
+try { applyHints(JSON.parse(localStorage.getItem(HINT_KEY))); } catch (e) { /* 何もしない */ }
+conn = initConn();
+if (!conn) showSetup('');
+render();
+refreshInbox();
+processQueue();
+</script>
+</body>
+</html>
