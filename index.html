@@ -103,10 +103,20 @@
     color: var(--muted); font: inherit; font-weight: 600; cursor: pointer;
   }
   .tab[aria-selected="true"] { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .1); }
-  .acct { display: grid; grid-template-columns: 1fr 1fr 44px; gap: 6px; margin-top: 8px; }
+  .acct { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
   .acct input { margin-top: 0; }
-  .icon-btn { min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--muted); font-size: 18px; }
-  .add-acct { margin-top: 8px; }
+  /* 置き場所を消すボタンは「置き場所を編集」のときだけ出す（金額を消すボタンと間違えないように） */
+  .acct .del { display: none; }
+  .editing .acct { grid-template-columns: 1fr 1fr auto; }
+  .editing .acct .del {
+    display: block; min-height: 44px; padding: 0 10px; border: 1px solid var(--err); border-radius: 8px;
+    background: #fff; color: var(--err); font: inherit; font-size: 14px; font-weight: 600;
+  }
+  .editing .acct-amount { opacity: .4; }
+  .acct-tools { display: flex; gap: 8px; margin-top: 8px; }
+  .acct-tools .btn { flex: 1; }
+  .add-acct { display: none; }
+  .editing .add-acct { display: flex; }
   .total { margin-top: 10px; text-align: right; font-size: 14px; color: var(--muted); }
   #setup textarea {
     display: block; width: 100%; min-height: 96px; margin-top: 4px; padding: 8px 10px; resize: vertical;
@@ -246,7 +256,10 @@
         <div class="days" id="balDateDays"><label class="day other"><span>他の日</span><b>📅</b><input id="balDate" type="date" required aria-label="ほかの日付を選ぶ"></label></div>
       </div>
       <div id="accounts"></div>
-      <button class="btn small add-acct" id="addAcct" type="button">＋ 置き場所を追加</button>
+      <div class="acct-tools">
+        <button class="btn small add-acct" id="addAcct" type="button">＋ 置き場所を追加</button>
+        <button class="btn small" id="editAcct" type="button">置き場所を編集</button>
+      </div>
       <div class="total" id="balTotal"></div>
       <label>メモ<input id="balMemo" autocomplete="off"></label>
       <p class="hint">銀行・財布の現金・電子マネーなど、お金がある場所ごとに、その日の残高を入れてください。同じ日に2回送ると、後のものに置き換わります。</p>
@@ -891,12 +904,18 @@ function addAccountRow(name) {
   a.autocomplete = 'off';
   a.setAttribute('aria-label', '残高（円）');
   a.addEventListener('input', updateBalanceTotal);
+  a.disabled = $('balanceForm').classList.contains('editing');
   const del = document.createElement('button');
   del.type = 'button';
-  del.className = 'icon-btn';
-  del.textContent = '×';
-  del.setAttribute('aria-label', 'この置き場所を消す');
-  del.addEventListener('click', () => { row.remove(); updateBalanceTotal(); });
+  del.className = 'del';
+  del.textContent = '削除';
+  del.setAttribute('aria-label', 'この置き場所を一覧から消す');
+  del.addEventListener('click', () => {
+    const label = n.value.trim();
+    if (label && !window.confirm(`「${label}」を置き場所の一覧から消しますか？（家計簿の記録は消えません）`)) return;
+    row.remove();
+    updateBalanceTotal();
+  });
   row.append(n, a, del);
   $('accounts').append(row);
   return row;
@@ -915,9 +934,16 @@ function updateBalanceTotal() {
 }
 
 $('addAcct').addEventListener('click', () => addAccountRow('').querySelector('input').focus());
+function setAcctEditing(on) {
+  $('balanceForm').classList.toggle('editing', on);
+  $('editAcct').textContent = on ? '編集を終える' : '置き場所を編集';
+  document.querySelectorAll('#accounts .acct-amount').forEach((el) => { el.disabled = on; });
+}
+$('editAcct').addEventListener('click', () => setAcctEditing(!$('balanceForm').classList.contains('editing')));
 
 $('balanceForm').addEventListener('submit', (ev) => {
   ev.preventDefault();
+  setAcctEditing(false);
   const date = $('balDate').value;
   if (!date) return setStatus('日付を入れてください', 'error');
   const accounts = [];
