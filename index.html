@@ -114,6 +114,39 @@
     font: 14px/1.4 ui-monospace, monospace; word-break: break-all;
   }
   #setupMsg { color: var(--err); }
+  /* 日付: 直近7日はボタン、それより前は「他の日」でカレンダー */
+  .when { margin-top: 12px; }
+  .when-head { display: flex; align-items: baseline; gap: 10px; font-size: 14px; color: var(--muted); }
+  .when-big { font-size: 18px; font-weight: 700; color: var(--text); }
+  .when-big.past { color: var(--warn); }
+  .days { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+  .days .day {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-width: 0; min-height: 54px; margin: 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: 10px;
+    background: #fff; color: var(--text); font: inherit; font-size: 12px; line-height: 1.3; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .days .day b { font-size: 16px; }
+  .days .day.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .days .day.other input {
+    position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer;
+  }
+  /* 写真の拡大表示 */
+  .thumb-btn { flex: none; padding: 0; border: 0; background: none; cursor: zoom-in; }
+  .viewer { position: fixed; inset: 0; z-index: 10; overflow: auto; background: #111; -webkit-overflow-scrolling: touch; }
+  .viewer-bar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 11; display: flex; align-items: center; gap: 8px;
+    padding: calc(8px + env(safe-area-inset-top)) 12px 8px; background: rgba(0, 0, 0, .75); color: #fff; font-size: 14px;
+  }
+  .viewer-bar span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .viewer-bar button {
+    min-height: 40px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, .5); border-radius: 8px;
+    background: transparent; color: #fff; font: inherit; font-weight: 600;
+  }
+  .viewer-body { padding: calc(64px + env(safe-area-inset-top)) 0 calc(24px + env(safe-area-inset-bottom)); }
+  .viewer-body img { display: block; width: 100%; height: auto; }
+  .viewer-body img.zoom { width: 230%; max-width: none; }
+  .viewer-note { margin: 0 12px 8px; color: #ccc; font-size: 13px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -167,10 +200,11 @@
           <label class="chip"><input type="radio" name="advKind" value="settle"><span>家族に払った（精算）</span></label>
         </div>
       </fieldset>
-      <div class="grid2">
-        <label>日付<input id="advDate" type="date" required></label>
-        <label>金額（円）<input id="advAmount" type="text" inputmode="numeric" autocomplete="off" placeholder="例: 3000" required></label>
+      <div class="when">
+        <div class="when-head">日付<span class="when-big" id="advDateBig"></span></div>
+        <div class="days" id="advDateDays"><label class="day other"><span>他の日</span><b>📅</b><input id="advDate" type="date" required aria-label="ほかの日付を選ぶ"></label></div>
       </div>
+      <label>金額（円）<input id="advAmount" type="text" inputmode="numeric" autocomplete="off" placeholder="例: 3000" required></label>
       <label>相手<input id="advPerson" list="personList" autocomplete="off" placeholder="例: 母"></label>
       <datalist id="personList"></datalist>
       <div id="advOnly">
@@ -194,10 +228,11 @@
     </form>
 
     <form id="incomeForm" novalidate hidden>
-      <div class="grid2">
-        <label>日付<input id="incDate" type="date" required></label>
-        <label>金額（円）<input id="incAmount" type="text" inputmode="numeric" autocomplete="off" placeholder="例: 30000" required></label>
+      <div class="when">
+        <div class="when-head">日付<span class="when-big" id="incDateBig"></span></div>
+        <div class="days" id="incDateDays"><label class="day other"><span>他の日</span><b>📅</b><input id="incDate" type="date" required aria-label="ほかの日付を選ぶ"></label></div>
       </div>
+      <label>金額（円）<input id="incAmount" type="text" inputmode="numeric" autocomplete="off" placeholder="例: 30000" required></label>
       <label>名前<input id="incName" list="incomeList" autocomplete="off" placeholder="例: バイト" required></label>
       <datalist id="incomeList"></datalist>
       <label>メモ<input id="incMemo" autocomplete="off"></label>
@@ -206,7 +241,10 @@
     </form>
 
     <form id="balanceForm" novalidate hidden>
-      <label>日付<input id="balDate" type="date" required></label>
+      <div class="when">
+        <div class="when-head">日付<span class="when-big" id="balDateBig"></span></div>
+        <div class="days" id="balDateDays"><label class="day other"><span>他の日</span><b>📅</b><input id="balDate" type="date" required aria-label="ほかの日付を選ぶ"></label></div>
+      </div>
       <div id="accounts"></div>
       <button class="btn small add-acct" id="addAcct" type="button">＋ 置き場所を追加</button>
       <div class="total" id="balTotal"></div>
@@ -217,10 +255,11 @@
 
     <form id="entry" novalidate>
       <p class="hint">レシートのない出費を入力します。ポイントで払った分は除いて、実際に払った金額を入れてください。</p>
-      <div class="grid2">
-        <label>日付<input id="date" type="date" required></label>
-        <label>金額（円）<input id="amount" type="text" inputmode="numeric" autocomplete="off" placeholder="例: 1200" required></label>
+      <div class="when">
+        <div class="when-head">日付<span class="when-big" id="dateBig"></span></div>
+        <div class="days" id="dateDays"><label class="day other"><span>他の日</span><b>📅</b><input id="date" type="date" required aria-label="ほかの日付を選ぶ"></label></div>
       </div>
+      <label>金額（円）<input id="amount" type="text" inputmode="numeric" autocomplete="off" placeholder="例: 1200" required></label>
       <fieldset>
         <legend>分類</legend>
         <div class="chips">
@@ -261,6 +300,17 @@
   </section>
 </main>
 <div id="status" class="status" role="status" aria-live="polite"></div>
+<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-labelledby="viewerTitle" hidden>
+  <div class="viewer-bar">
+    <span id="viewerTitle"></span>
+    <button type="button" id="viewerZoom">拡大</button>
+    <button type="button" id="viewerClose">閉じる</button>
+  </div>
+  <div class="viewer-body">
+    <p class="viewer-note" id="viewerNote" hidden>この写真は大きいものが残っていないので、小さいものを表示しています。</p>
+    <img id="viewerImg" alt="">
+  </div>
+</div>
 
 <script>
 // ---- 送り先（Apps Script のウェブアプリ）と鍵
@@ -358,8 +408,70 @@ function load(key) {
   }
 }
 
+// ---- 拡大表示用の写真（この端末の IndexedDB に、送信待ちと送信履歴にある分だけ置く）
+let viewDb = null;
+function openViews() {
+  if (!viewDb) {
+    viewDb = new Promise((resolve, reject) => {
+      const req = indexedDB.open('kakeibo-views', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('views');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    viewDb.catch(() => { viewDb = null; });
+  }
+  return viewDb;
+}
+async function viewStore(mode, fn) {
+  const db = await openViews();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('views', mode);
+    const req = fn(tx.objectStore('views'));
+    tx.oncomplete = () => resolve(req ? req.result : undefined);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+function putView(id, url) {
+  return viewStore('readwrite', (st) => st.put(url, id)).catch(() => { /* 拡大できないだけで送信はできる */ });
+}
+function getView(id) {
+  return viewStore('readonly', (st) => st.get(id)).catch(() => null);
+}
+function pruneViews() {
+  const keep = new Set(queue.map((j) => j.id).concat(history.map((h) => h.id)));
+  viewStore('readwrite', (st) => {
+    const req = st.getAllKeys();
+    req.onsuccess = () => req.result.forEach((k) => { if (!keep.has(k)) st.delete(k); });
+    return req;
+  }).catch(() => { /* 何もしない */ });
+}
+
+async function openViewer(it) {
+  const img = $('viewerImg');
+  const big = it.id ? await getView(it.id) : null;
+  $('viewerTitle').textContent = it.label;
+  img.classList.remove('zoom');
+  $('viewerZoom').textContent = '拡大';
+  img.src = big || it.thumb;
+  $('viewerNote').hidden = !!big;
+  $('viewer').hidden = false;
+  $('viewer').scrollTo(0, 0);
+  document.body.style.overflow = 'hidden';
+}
+function closeViewer() {
+  $('viewer').hidden = true;
+  $('viewerImg').removeAttribute('src');
+  document.body.style.overflow = '';
+}
+function toggleZoom() {
+  const zoomed = $('viewerImg').classList.toggle('zoom');
+  $('viewerZoom').textContent = zoomed ? '全体' : '拡大';
+}
+
 function persist() {
   history = history.slice(0, 30);
+  pruneViews();
   try {
     localStorage.setItem(QKEY, JSON.stringify(queue));
     localStorage.setItem(HKEY, JSON.stringify(history));
@@ -383,6 +495,79 @@ function today() {
   const d = new Date();
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
+const WD = ['日', '月', '火', '水', '木', '金', '土'];
+// [フォーム, 日付の欄, 送信ボタンの言葉]
+const DATE_FORMS = [['entry', 'date', 'の分を送信'], ['incomeForm', 'incDate', 'の分を送信'],
+  ['balanceForm', 'balDate', 'の残高として送信'], ['advanceForm', 'advDate', 'の分を送信']];
+function ymd(d) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function parseYmd(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+}
+function md(d) {
+  return `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）`;
+}
+
+// 直近7日のボタンを作る（最後のボタン「他の日」の中に、カレンダーを出す本物の日付欄がある）
+function buildDays(inputId) {
+  const input = $(inputId);
+  const box = $(inputId + 'Days');
+  const other = input.closest('.day');
+  box.querySelectorAll('button.day').forEach((b) => b.remove());
+  const now = parseYmd(today());
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(now);
+    d.setDate(now.getDate() - i);
+    const v = ymd(d);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'day';
+    b.dataset.value = v;
+    const top = document.createElement('span');
+    top.textContent = i === 0 ? '今日' : i === 1 ? '昨日' : `${WD[d.getDay()]}曜`;
+    const num = document.createElement('b');
+    num.textContent = `${d.getMonth() + 1}/${d.getDate()}`;
+    b.append(top, num);
+    b.addEventListener('click', () => { input.value = v; updateDate(inputId); });
+    box.insertBefore(b, other);
+  }
+  updateDate(inputId);
+}
+
+function updateDate(inputId) {
+  const input = $(inputId);
+  const v = input.value;
+  const d = parseYmd(v);
+  let inStrip = false;
+  $(inputId + 'Days').querySelectorAll('button.day').forEach((b) => {
+    const on = b.dataset.value === v;
+    inStrip = inStrip || on;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  const other = input.closest('.day');
+  other.classList.toggle('on', !!d && !inStrip);
+  other.querySelector('b').textContent = d && !inStrip ? `${d.getMonth() + 1}/${d.getDate()}` : '📅';
+  const isToday = v === today();
+  const big = $(inputId + 'Big');
+  big.textContent = d ? `${d.getMonth() + 1}月${d.getDate()}日（${WD[d.getDay()]}）${isToday ? '・今日' : ''}` : '日付を選んでください';
+  big.classList.toggle('past', !isToday);
+  const [formId, , words] = DATE_FORMS.find((f) => f[1] === inputId);
+  $(formId).querySelector('button[type="submit"]').textContent = d ? `${isToday ? '今日' : md(d)}${words}` : '送信';
+}
+
+// 日付が変わったら（開いたまま翌日になった、など）ボタンを作り直し、「今日」のままの欄は新しい今日にする
+let shownToday = today();
+function rollDays() {
+  const t = today();
+  if (t === shownToday) return;
+  DATE_FORMS.forEach(([, id]) => { if ($(id).value === shownToday) $(id).value = t; });
+  shownToday = t;
+  DATE_FORMS.forEach(([, id]) => buildDays(id));
+}
+
 function toHalf(s) {
   return String(s).replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
 }
@@ -428,7 +613,8 @@ async function prepareImage(file) {
   const h = img.naturalHeight;
   const full = draw(img, Math.min(1, 1600 / w, 4800 / h), 0.85);
   const thumb = draw(img, Math.min(1, 160 / w, 160 / h), 0.6);
-  return { data: full.slice(full.indexOf(',') + 1), thumb };
+  const view = draw(img, Math.min(1, 1000 / w, 3000 / h), 0.75); // 送信履歴から拡大して見る用
+  return { data: full.slice(full.indexOf(',') + 1), thumb, view };
 }
 
 async function onImages(files, continuation) {
@@ -449,6 +635,7 @@ async function onImages(files, continuation) {
       }
       group.until = Date.now() + 10 * 60 * 1000;
       const img = await prepareImage(file);
+      await putView(id, img.view);
       enqueue({ id, kind: 'receipt', payload: { id, data: img.data }, label, thumb: img.thumb });
     } catch (err) {
       setStatus((err && err.message) || String(err), 'error');
@@ -558,7 +745,7 @@ function refreshInbox() {
 }
 
 function render() {
-  const items = queue.map((j) => ({ label: j.label, thumb: j.thumb, icon: j.icon, at: j.createdAt, pending: true }))
+  const items = queue.map((j) => ({ id: j.id, label: j.label, thumb: j.thumb, icon: j.icon, at: j.createdAt, pending: true }))
     .concat(history);
   const ul = $('history');
   ul.textContent = '';
@@ -572,10 +759,16 @@ function render() {
     const li = document.createElement('li');
     li.className = it.pending ? 'pending' : it.ok ? '' : 'failed';
     if (it.thumb) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'thumb-btn';
+      b.setAttribute('aria-label', '写真を大きく見る');
       const im = document.createElement('img');
       im.src = it.thumb;
       im.alt = '';
-      li.append(im);
+      b.append(im);
+      b.addEventListener('click', () => openViewer(it));
+      li.append(b);
     } else {
       const ph = document.createElement('div');
       ph.className = 'ph';
@@ -827,9 +1020,22 @@ bindFileInput('cont', true);
 document.querySelectorAll('input[name="cat"]').forEach((r) => r.addEventListener('change', updateCatFields));
 $('retry').addEventListener('click', processQueue);
 window.addEventListener('online', processQueue);
-setInterval(render, 30000);
+setInterval(() => { render(); rollDays(); }, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) rollDays(); });
+$('viewerClose').addEventListener('click', closeViewer);
+$('viewerZoom').addEventListener('click', toggleZoom);
+$('viewerImg').addEventListener('click', toggleZoom);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('viewer').hidden) closeViewer(); });
 
-['date', 'incDate', 'balDate', 'advDate'].forEach((k) => { $(k).value = today(); });
+DATE_FORMS.forEach(([, id]) => {
+  const input = $(id);
+  input.value = today();
+  input.addEventListener('change', () => updateDate(id));
+  input.addEventListener('input', () => updateDate(id));
+  // パソコンのブラウザでは、押しただけではカレンダーが出ないことがある
+  input.addEventListener('click', () => { try { input.showPicker(); } catch (e) { /* 何もしない */ } });
+  buildDays(id);
+});
 try { $('advPerson').value = localStorage.getItem(PKEY) || ''; } catch (e) { /* 何もしない */ }
 updateAdvFields();
 savedAccounts().forEach((name) => addAccountRow(name));
